@@ -1,3 +1,4 @@
+using Microsoft.Build.Locator;
 using Microsoft.Build.Logging.StructuredLogger;
 using Mono.Cecil.Cil;
 using System;
@@ -37,7 +38,7 @@ class ReferenceAssembliesCollector
         var outputPath = GetPropertyValue(evaluatedPropertiesFolder, "OutputPath");
         string? projectDirectory = Path.GetDirectoryName(ProjectPath) ?? throw new InvalidOperationException("Invalid project directory.");
         outputAssembly = Path.Combine(projectDirectory, outputPath ?? string.Empty, targetFileName);
-        
+
         var references = new List<string>();
 
         foreach (var referenceFile in GetResolvedAssemblyReferences(build, ProjectFileName)
@@ -86,17 +87,7 @@ class ReferenceAssembliesCollector
             }
         }
 
-        ProcessStartInfo psi = new ProcessStartInfo
-        {
-            FileName = "dotnet",
-
-            // Using DisableScopedCssBundling=true to avoid compilation error:
-            // error MSB4018: The "DiscoverPrecompressedAssets" task failed unexpectedly.
-            Arguments = $"build \"{projectPath}\" --configuration Debug  /bl:{binlogPath}",
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            WorkingDirectory = Path.GetDirectoryName(projectPath),
-        };
+        ProcessStartInfo psi = CreateMSBuildStartInfo(projectPath, binlogPath) ?? CreateDotNetCommandStartInfo(projectPath, binlogPath);
 
         var process = Process.Start(psi);
         if (process == null)
@@ -111,6 +102,48 @@ class ReferenceAssembliesCollector
         var build = BinaryLog.ReadBuild(binlogPath);
         logger.LogInfo($"Project {projectPath} built successfully.");
         return build;
+    }
+
+    private static ProcessStartInfo? CreateMSBuildStartInfo(string projectPath, string binlogPath)
+    {
+
+        var instance = MSBuildLocator.QueryVisualStudioInstances().OrderByDescending(instance => instance.Version).FirstOrDefault();
+        if (instance == null)
+        {
+            return null;
+        }
+        var msbuildExePath = Path.Combine(instance.MSBuildPath, "MSBuild.exe");
+        if (!File.Exists(msbuildExePath))
+        {
+            return null;
+        }
+        ProcessStartInfo psi = new ProcessStartInfo
+        {
+            FileName = msbuildExePath,
+
+            // Using DisableScopedCssBundling=true to avoid compilation error:
+            // error MSB4018: The "DiscoverPrecompressedAssets" task failed unexpectedly.
+            Arguments = $"/t:build \"{projectPath}\" /p:Configuration=Debug  /bl:{binlogPath}",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = Path.GetDirectoryName(projectPath),
+        };
+        return psi;
+    }
+    private static ProcessStartInfo CreateDotNetCommandStartInfo(string projectPath, string binlogPath)
+    {
+        ProcessStartInfo psi = new ProcessStartInfo
+        {
+            FileName = "dotnet",
+
+            // Using DisableScopedCssBundling=true to avoid compilation error:
+            // error MSB4018: The "DiscoverPrecompressedAssets" task failed unexpectedly.
+            Arguments = $"build \"{projectPath}\" --configuration Debug  /bl:{binlogPath}",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = Path.GetDirectoryName(projectPath),
+        };
+        return psi;
     }
 
     private static string GetTargetFileName(Folder propertiesFolder)
@@ -218,7 +251,7 @@ class ReferenceAssembliesCollector
         return outputs.Children.OfType<Item>().Select(i => i.Name);
     }
 
-    
+
 
     private string? GetEvaluatedPropertyValue(string propertyName)
     {
