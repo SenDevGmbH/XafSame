@@ -30,7 +30,7 @@ public class AssemblyHelper
         assemblyPaths.Add(assemblyPath);
     }
 
-    public string? ResolveAssemlby(AssemblyName assemblyName, out bool isProjectOutputAssembly)
+    public string? ResolveAssembly(AssemblyName assemblyName, out bool isProjectOutputAssembly)
     {
         var assemblyPath = assemblyPaths.FirstOrDefault(rf => string.Equals(Path.GetFileNameWithoutExtension(rf), assemblyName.Name, StringComparison.OrdinalIgnoreCase)
             && string.Equals(Path.GetExtension(rf), ".dll", StringComparison.OrdinalIgnoreCase));

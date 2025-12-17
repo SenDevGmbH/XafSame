@@ -13,6 +13,7 @@ using System.Runtime.Loader;
 using System.Windows.Forms;
 
 namespace SenDev.XafSame;
+
 static class Program
 {
     private const string DevExpressExpressAppWinPattern = "DevExpress.ExpressApp.Win.v{0}";
@@ -33,6 +34,7 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+
 #if !NET48
         ApplicationConfiguration.Initialize();
 #endif
@@ -55,6 +57,7 @@ static class Program
         }
 
         Form? modelEditorForm = null;
+
         var splashFrom = new SplashForm(() =>
         {
 
@@ -96,11 +99,6 @@ static class Program
         }
     }
 
-    private static void StartModelEditor(string modelDifferencesFileName)
-    {
-        Form form = CreateModelEditorForm(modelDifferencesFileName);
-        Application.Run(form);
-    }
 
     private static Form CreateModelEditorForm(string modelDifferencesFileName)
     {
@@ -122,8 +120,12 @@ static class Program
         DateTime latestDllTime = DateTime.MinValue;
 
         assemblyHelper = new AssemblyHelper(outputDllPath, referenceFiles);
-
-        devExpressVersion = GetDevExpressVersion(outputDllPath);
+#if NET48
+        IAssemblyLoader assemblyLoader = null!;
+#else
+        IAssemblyLoader assemblyLoader = new NetCoreAssemblyLoader(assemblyHelper);
+#endif  
+        devExpressVersion = GetDevExpressVersion(assemblyLoader, outputDllPath);
 
         if (devExpressVersion == null)
             throw new InvalidOperationException("Cannot determine DevExpress version");
@@ -131,15 +133,14 @@ static class Program
         logger!.LogInfo($"DevExpress version: {devExpressVersion}");
 
         AddWindowsAssembliesLocations();
-        InitializeAssemblyResolution();
 
-
+        assemblyLoader.InitializeAssemblyResolution();
         logger.LogInfo("Creating instance of WinApplication...");
-        Activator.CreateInstance(DevExpressExpressAppWinAssemblyName, "DevExpress.ExpressApp.Win.WinApplication");
+        assemblyLoader.CreateInstance(DevExpressExpressAppWinAssemblyName, "DevExpress.ExpressApp.Win.WinApplication");
 
-        var controller = LoadModel(outputDllPath, modelDifferencesFileName);
-        object settings = CreateObject<object>(DevExpressExpressAppAssemblyName, "DevExpress.ExpressApp.Utils.NullSettingsStorage");
-        Form form = CreateObject<Form>(DevExpressExpressAppWinAssemblyName, "DevExpress.ExpressApp.Win.Core.ModelEditor.ModelEditorForm",
+        var controller = LoadModel(assemblyLoader, outputDllPath, modelDifferencesFileName);
+        object settings = CreateObject<object>(assemblyLoader, DevExpressExpressAppAssemblyName, "DevExpress.ExpressApp.Utils.NullSettingsStorage");
+        Form form = CreateObject<Form>(assemblyLoader, DevExpressExpressAppWinAssemblyName, "DevExpress.ExpressApp.Win.Core.ModelEditor.ModelEditorForm",
             controller, settings);
         return form;
     }
@@ -180,10 +181,10 @@ static class Program
     public static string DevExpressExpressAppAssemblyName =>
         string.Format(CultureInfo.InvariantCulture, DevExpressExpressAppPattern, devExpressVersion);
 
-    private static string? GetDevExpressVersion(string assemblyPath)
+    private static string? GetDevExpressVersion(IAssemblyLoader assemblyLoader, string assemblyPath)
     {
         var regex = new Regex(@"DevExpress.*v(?<version>\d\d.\d)");
-        var assembly = ReflectionOnlyLoadFrom(assemblyPath);
+        var assembly = ReflectionOnlyLoadFrom(assemblyLoader, assemblyPath);
         var referencedAssemblies = assembly.GetReferencedAssemblies();
         foreach (var referencedAssembly in referencedAssemblies)
         {
@@ -200,19 +201,21 @@ static class Program
         return null;
     }
 
-    private static Assembly ReflectionOnlyLoadFrom(string assemblyPath)
+    private static Assembly ReflectionOnlyLoadFrom(IAssemblyLoader assemblyLoader, string assemblyPath)
     {
-#if NET48
-        return Assembly.ReflectionOnlyLoadFrom(assemblyPath);
-#else
-        return Assembly.LoadFrom(assemblyPath);
-#endif
+
+        return assemblyLoader.ReflectionOnlyLoadFrom(assemblyPath);
+        //#if NET48
+        //        return Assembly.ReflectionOnlyLoadFrom(assemblyPath);
+        //#else
+        //        return Assembly.LoadFrom(assemblyPath);
+        //#endif
     }
 
-    private static T CreateObject<T>(string assemblyName, string typeName, params object?[] args) where T : class
+    private static T CreateObject<T>(IAssemblyLoader assemblyLoader, string assemblyName, string typeName, params object?[] args) where T : class
     {
-        var type = GetType(assemblyName, typeName);
-        var obj = (T?)Activator.CreateInstance(type, args);
+        var type = GetType(assemblyLoader, assemblyName, typeName);
+        var obj = (T?)assemblyLoader.CreateInstance(type, args);
 
         if (obj == null)
             throw new InvalidOperationException($"Cannot create instance of {typeName}");
@@ -220,9 +223,9 @@ static class Program
         return obj;
     }
 
-    private static Type GetType(string assemblyName, string typeName)
+    private static Type GetType(IAssemblyLoader assemblyLoader, string assemblyName, string typeName)
     {
-        var assembly = Assembly.Load(assemblyName);
+        var assembly = assemblyLoader.LoadAssemblyByName(assemblyName);
         var type = assembly.GetType(typeName);
         if (type == null)
             throw new InvalidOperationException($"Type {typeName} not found in assembly {assemblyName}");
@@ -250,21 +253,29 @@ static class Program
         return files.FirstOrDefault();
     }
 
-    private static object LoadModel(string moduleDllPath, string modelPath)
+    private static object LoadModel(IAssemblyLoader assemblyLoader, string moduleDllPath, string modelPath)
     {
-        Assembly assembly = LoadAssembly(moduleDllPath);
+        Assembly assembly = LoadAssembly(assemblyLoader, moduleDllPath);
         var moduleType = assembly.GetTypes().FirstOrDefault(t => t.BaseType?.Name == "ModuleBase");
         if (moduleType == null)
             throw new InvalidOperationException("Module not found.");
 
         //Loading DevExpress.ExpressApp.Xpo assembly, since AssemblyHelper.TryGetType searches already loaded assemblies in the current AppDomain.
         //If the assembly is not loaded, module not find exported types automatically.
-        AppDomain.CurrentDomain.Load($"DevExpress.ExpressApp.Xpo.v{devExpressVersion}");
-        dynamic designerModuleFactory = CreateObject<object>(DevExpressExpressAppAssemblyName, "DevExpress.ExpressApp.Utils.DesignerModelFactory");
+        try
+        {
+            assemblyLoader.LoadAssemblyByName($"DevExpress.ExpressApp.Xpo.v{devExpressVersion}");
+        }
+        catch
+        {
+
+        }
+
+        dynamic designerModuleFactory = CreateObject<object>(assemblyLoader, DevExpressExpressAppAssemblyName, "DevExpress.ExpressApp.Utils.DesignerModelFactory");
 
         dynamic module = Activator.CreateInstance(moduleType) ?? throw new InvalidOperationException("Module is null");
-        var typesInfo = GetStaticPropertyValue(GetType(DevExpressExpressAppAssemblyName, "DevExpress.ExpressApp.XafTypesInfo"), "Instance");
-        Type initializerType = GetType(DevExpressExpressAppAssemblyName, "DevExpress.ExpressApp.Design.DefaultTypesInfoInitializer");
+        var typesInfo = GetStaticPropertyValue(GetType(assemblyLoader, DevExpressExpressAppAssemblyName, "DevExpress.ExpressApp.XafTypesInfo"), "Instance");
+        Type initializerType = GetType(assemblyLoader, DevExpressExpressAppAssemblyName, "DevExpress.ExpressApp.Design.DefaultTypesInfoInitializer");
 
         Func<Type, IEnumerable<Type>> findTypesFunc = baseType => assembly.GetTypes().Where(baseType.IsAssignableFrom);
         Func<string, string, object?> findEntityContextTypesFunc = (assemblyName, typeName) =>
@@ -280,7 +291,7 @@ static class Program
         logger.LogInfo("Creating modules manager...");
         var modulesManager = designerModuleFactory.CreateModulesManager(module, Path.GetDirectoryName(moduleDllPath));
 
-        dynamic fileModelStore = CreateObject<object>(DevExpressExpressAppAssemblyName, "DevExpress.ExpressApp.FileModelStore",
+        dynamic fileModelStore = CreateObject<object>(assemblyLoader, DevExpressExpressAppAssemblyName, "DevExpress.ExpressApp.FileModelStore",
             Path.GetDirectoryName(modelPath), Path.GetFileNameWithoutExtension(modelPath));
         module.DiffsStore = fileModelStore;
 
@@ -288,9 +299,9 @@ static class Program
         var applicationModel = designerModuleFactory.CreateApplicationModel(module, modulesManager, fileModelStore);
 
         logger.LogInfo("Initializing ModelEditorViewController...");
-        dynamic modelEditorViewController = CreateObject<object>(DevExpressExpressAppWinAssemblyName,
+        dynamic modelEditorViewController = CreateObject<object>(assemblyLoader, DevExpressExpressAppWinAssemblyName,
             "DevExpress.ExpressApp.Win.Core.ModelEditor.ModelEditorViewController", applicationModel, fileModelStore);
-        var moduleDiffStoreInfoType = GetType(DevExpressExpressAppWinAssemblyName, "DevExpress.ExpressApp.Win.Core.ModelEditor.ModuleDiffStoreInfo");
+        var moduleDiffStoreInfoType = GetType(assemblyLoader, DevExpressExpressAppWinAssemblyName, "DevExpress.ExpressApp.Win.Core.ModelEditor.ModuleDiffStoreInfo");
         var moduleDiffStoreInfo = Activator.CreateInstance(moduleDiffStoreInfoType, moduleType, fileModelStore, module.Name);
         var storesListType = typeof(List<>).MakeGenericType(moduleDiffStoreInfoType);
 
@@ -331,41 +342,13 @@ static class Program
     }
 
 
+
+    private static Assembly LoadAssembly(IAssemblyLoader assemblyLoader, string assemblyPath)
+    {
+        return assemblyLoader.LoadAssemblyByPath(assemblyPath);
+    }
+
 #if !NET48
-    private static Assembly LoadAssembly(string assemblyPath)
-    {
-        return AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
-    }
-
-
-    private static void InitializeAssemblyResolution()
-    {
-        AssemblyLoadContext.Default.Resolving += LoadContext_Resolving;
-    }
-
-    private static Assembly? LoadContext_Resolving(AssemblyLoadContext context, AssemblyName assemblyName)
-    {
-        ArgumentNullException.ThrowIfNull(assemblyHelper, nameof(assemblyHelper));
-
-        var path = assemblyHelper.ResolveAssemlby(assemblyName, out var isProjectOutputAssembly);
-        if (!string.IsNullOrWhiteSpace(path))
-        {
-            if (isProjectOutputAssembly)
-            {
-                var memoryStream = new MemoryStream();  
-                using(var fileStream = File.OpenRead(path))
-                {
-                    fileStream.CopyTo(memoryStream);
-                }
-                memoryStream.Position = 0;
-                return context.LoadFromStream(memoryStream);
-            }
-            return context.LoadFromAssemblyPath(path);
-        }
-
-        return null;
-    }
-
 
 
 #else
