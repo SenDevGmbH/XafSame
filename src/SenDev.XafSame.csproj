@@ -7,7 +7,10 @@
 		<LangVersion>13.0</LangVersion>
 		<UseWindowsForms>true</UseWindowsForms>
 		<NoWarn Condition="$(TargetFramework)=='net48'">CS8600;CS8602;CS8603;CS8604</NoWarn>
-		<TreatWarningsAsErrors>False</TreatWarningsAsErrors>
+		<TreatWarningsAsErrors>True</TreatWarningsAsErrors>
+		<!-- Suppress NU1701 for Microsoft.IO.Redist as it doesn't have .NET 10 build but works fine -->
+		<NoWarn>$(NoWarn);NU1701</NoWarn>
+		<WarningsNotAsErrors>NU1701</WarningsNotAsErrors>
 		<Product>SenDev.XafSame</Product>
 		<Copyright>Copyright © 2025 SenDev GmbH</Copyright>
 		<Company>SenDev GmbH</Company>
@@ -19,6 +22,8 @@
 		<PackageReference Include="Mono.Cecil" Version="0.11.6" />
 		<PackageReference Include="System.Reflection.Metadata" Version="10.0.2" />
 		<PackageReference Include="MSBuild.StructuredLogger" Version="2.3.113" />
+		<!-- Explicit reference to fix vulnerability GHSA-hq7w-xv5x-g34j in transitive dependency -->
+		<PackageReference Include="Microsoft.IO.Redist" Version="6.1.3" />
 	</ItemGroup>
 
 
