@@ -15,15 +15,21 @@ class ReferenceAssembliesCollector
     private const string targetFrameworkIdentifierName = "TargetFrameworkIdentifier";
     private Folder evaluatedPropertiesFolder;
     private readonly Build build;
-
-    public ReferenceAssembliesCollector(string projectPath, ILogger logger, Build build)
+    private readonly string tempPath;
+    private readonly string outputPath;
+    public ReferenceAssembliesCollector(string projectPath, ILogger logger, Build? build = null)
     {
         ProjectPath = projectPath;
+        tempPath = Path.Combine(Path.GetDirectoryName(ProjectPath) ?? string.Empty, ".xafsame");
+        if (!Directory.Exists(tempPath))
+            Directory.CreateDirectory(tempPath);
+
+        outputPath = Path.Combine(tempPath, "bin");
         Logger = logger;
         ProjectFileName = Path.GetFileName(projectPath);
-        this.build = build;
+        this.build = build ?? BuildProject(projectPath, logger);
 
-        evaluatedPropertiesFolder = FindProjectEvaluationNode<Folder>(build.EvaluationFolder, "Properties") ??
+        evaluatedPropertiesFolder = FindProjectEvaluationNode<Folder>(this.build.EvaluationFolder, "Properties") ??
             throw new InvalidOperationException("Evaluated properties not found.");
     }
 
@@ -67,11 +73,11 @@ class ReferenceAssembliesCollector
     private string GetTargetFileName() => GetTargetFileName(evaluatedPropertiesFolder);
 
 
-    internal static Build BuildProject(string projectPath, ILogger logger)
+    internal Build BuildProject(string projectPath, ILogger logger)
     {
         logger.LogInfo($"Building project: {projectPath}");
 
-        var binlogPath = projectPath + ".xafsame.binlog";
+        var binlogPath = Path.Combine(tempPath, "xafsame.binlog");
 
         if (File.Exists(binlogPath))
         {
@@ -104,7 +110,7 @@ class ReferenceAssembliesCollector
         return build;
     }
 
-    private static ProcessStartInfo? CreateMSBuildStartInfo(string projectPath, string binlogPath)
+    private ProcessStartInfo? CreateMSBuildStartInfo(string projectPath, string binlogPath)
     {
 
         var instance = MSBuildLocator.QueryVisualStudioInstances().OrderByDescending(instance => instance.Version).FirstOrDefault();
@@ -121,16 +127,14 @@ class ReferenceAssembliesCollector
         {
             FileName = msbuildExePath,
 
-            // Using DisableScopedCssBundling=true to avoid compilation error:
-            // error MSB4018: The "DiscoverPrecompressedAssets" task failed unexpectedly.
-            Arguments = $"/t:build \"{projectPath}\" /p:Configuration=Debug  /bl:{binlogPath}",
+            Arguments = $"/t:build \"{projectPath}\" /p:Configuration=Debug  /p:OutDir={outputPath}  /bl:{binlogPath}",
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = Path.GetDirectoryName(projectPath),
         };
         return psi;
     }
-    private static ProcessStartInfo CreateDotNetCommandStartInfo(string projectPath, string binlogPath)
+    private ProcessStartInfo CreateDotNetCommandStartInfo(string projectPath, string binlogPath)
     {
         ProcessStartInfo psi = new ProcessStartInfo
         {
@@ -138,7 +142,7 @@ class ReferenceAssembliesCollector
 
             // Using DisableScopedCssBundling=true to avoid compilation error:
             // error MSB4018: The "DiscoverPrecompressedAssets" task failed unexpectedly.
-            Arguments = $"build \"{projectPath}\" --configuration Debug  /bl:{binlogPath}",
+            Arguments = $"build \"{projectPath}\" --configuration Debug /p:OutDir={outputPath} /bl:{binlogPath}",
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = Path.GetDirectoryName(projectPath),
@@ -369,10 +373,11 @@ class ReferenceAssembliesCollector
     {
         if (frameworkMoniker.StartsWith("net", StringComparison.OrdinalIgnoreCase))
         {
-            var versionPart = frameworkMoniker[3].ToString();
-            if (int.TryParse(versionPart, out int majorVersion))
+            var versionPart = frameworkMoniker.Substring(3);
+
+            if (Version.TryParse(versionPart, out var version))
             {
-                return majorVersion;
+                return version.Major;
             }
         }
         return 0;

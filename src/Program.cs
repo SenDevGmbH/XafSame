@@ -109,8 +109,8 @@ static class Program
 
         logger!.LogInfo($"Project file found: {projectPath}");
 
-        var build = ReferenceAssembliesCollector.BuildProject(projectPath, logger);
-        var referenceAssembliesCollector = new ReferenceAssembliesCollector(projectPath, logger, build);
+        var referenceAssembliesCollector = new ReferenceAssembliesCollector(projectPath, logger);
+        
 
         referenceFiles.AddRange(referenceAssembliesCollector.GetReferencedAssemblies(out var outputDllPath));
 

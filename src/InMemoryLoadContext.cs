@@ -23,6 +23,7 @@ public sealed class InMemoryLoadContext : AssemblyLoadContext
     protected override Assembly? Load(AssemblyName assemblyName)
     {
 
+
         var assemblyPath = AssemblyHelper.ResolveAssembly(assemblyName, out var isProjectOutputAssembly);
         if (string.IsNullOrWhiteSpace(assemblyPath))
             return null;
