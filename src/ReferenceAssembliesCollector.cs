@@ -123,7 +123,7 @@ class ReferenceAssembliesCollector
     {
         try
         {
-            var references = collector.GetReferencedAssemblies(out var outputAssembly);
+            var references = collector.GetReferencedAssemblies(out var _);
             
             foreach (var reference in references)
             {
@@ -136,7 +136,7 @@ class ReferenceAssembliesCollector
             
             return true;
         }
-        catch (Exception ex)
+        catch (InvalidOperationException ex)
         {
             logger.LogInfo($"Error while checking references: {ex.Message}");
             return false;
