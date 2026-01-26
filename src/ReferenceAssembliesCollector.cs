@@ -157,7 +157,7 @@ class ReferenceAssembliesCollector
 
         if (!string.Equals(Path.GetExtension(targetFileName), ".dll"))
             targetFileName += ".dll";
-        return targetFileName;
+        return targetFileName!;
     }
 
     private IEnumerable<string> GetResolveLockFileReferences(Build build, string projectFileName)
@@ -208,9 +208,9 @@ class ReferenceAssembliesCollector
         if (string.IsNullOrWhiteSpace(targetFramework))
         {
             var targetFrameworkIdentifier = GetPropertyValue(properties, targetFrameworkIdentifierName);
-            return ConvertTargetFrameworkIdentifierToFrameworkMoniker(targetFrameworkIdentifier);
+            return ConvertTargetFrameworkIdentifierToFrameworkMoniker(targetFrameworkIdentifier) ?? string.Empty;
         }
-        return targetFramework;
+        return targetFramework!;
     }
 
     private static string ConvertTargetFrameworkIdentifierToFrameworkMoniker(string? targetFrameworkIdentifier)
@@ -229,11 +229,11 @@ class ReferenceAssembliesCollector
             if (string.IsNullOrWhiteSpace(targetFramework))
             {
                 var targetFrameworkIdentifier = GetEvaluatedPropertyValue(targetFrameworkIdentifierName);
-                return ConvertTargetFrameworkIdentifierToFrameworkMoniker(targetFrameworkIdentifier);
+                return ConvertTargetFrameworkIdentifierToFrameworkMoniker(targetFrameworkIdentifier) ?? string.Empty;
             }
         }
 
-        return targetFramework;
+        return targetFramework!;
     }
 
     private IEnumerable<string> GetResolvedAssemblyReferences(Build build, string projectFileName)
