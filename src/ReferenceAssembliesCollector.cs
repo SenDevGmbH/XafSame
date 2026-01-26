@@ -84,11 +84,20 @@ class ReferenceAssembliesCollector
             var existingBuild = BinaryLog.ReadBuild(binlogPath);
             if (existingBuild.FirstError == null)
             {
-                var targetFileName = new ReferenceAssembliesCollector(projectPath, logger, existingBuild).GetTargetFileName();
+                var collector = new ReferenceAssembliesCollector(projectPath, logger, existingBuild);
+                var targetFileName = collector.GetTargetFileName();
                 if (existingBuild.EndTime > File.GetLastWriteTime(targetFileName))
                 {
-                    logger.LogInfo($"Project {projectPath} is already built successfully. Using existing binary log.");
-                    return existingBuild;
+                    // Check if all assembly references can be resolved
+                    if (CanResolveAllReferences(collector, logger))
+                    {
+                        logger.LogInfo($"Project {projectPath} is already built successfully. Using existing binary log.");
+                        return existingBuild;
+                    }
+                    else
+                    {
+                        logger.LogInfo($"Some assembly references could not be resolved. Rebuilding project.");
+                    }
                 }
             }
         }
@@ -108,6 +117,30 @@ class ReferenceAssembliesCollector
         var build = BinaryLog.ReadBuild(binlogPath);
         logger.LogInfo($"Project {projectPath} built successfully.");
         return build;
+    }
+
+    private bool CanResolveAllReferences(ReferenceAssembliesCollector collector, ILogger logger)
+    {
+        try
+        {
+            var references = collector.GetReferencedAssemblies(out var outputAssembly);
+            
+            foreach (var reference in references)
+            {
+                if (!File.Exists(reference))
+                {
+                    logger.LogInfo($"Assembly reference not found: {reference}");
+                    return false;
+                }
+            }
+            
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger.LogInfo($"Error while checking references: {ex.Message}");
+            return false;
+        }
     }
 
     private ProcessStartInfo? CreateMSBuildStartInfo(string projectPath, string binlogPath)
