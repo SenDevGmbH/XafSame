@@ -111,8 +111,8 @@ static class Program
 
         logger!.LogInfo($"Project file found: {projectPath}");
 
-        var build = ReferenceAssembliesCollector.BuildProject(projectPath, logger);
-        var referenceAssembliesCollector = new ReferenceAssembliesCollector(projectPath, logger, build);
+        var build = ReferenceAssembliesCollector.BuildProject(projectPath!, logger);
+        var referenceAssembliesCollector = new ReferenceAssembliesCollector(projectPath!, logger, build);
 
         referenceFiles.AddRange(referenceAssembliesCollector.GetReferencedAssemblies(out var outputDllPath));
 
@@ -121,9 +121,9 @@ static class Program
 
         DateTime latestDllTime = DateTime.MinValue;
 
-        assemblyHelper = new AssemblyHelper(outputDllPath, referenceFiles);
+        assemblyHelper = new AssemblyHelper(outputDllPath!, referenceFiles);
 
-        devExpressVersion = GetDevExpressVersion(outputDllPath);
+        devExpressVersion = GetDevExpressVersion(outputDllPath!);
 
         if (devExpressVersion == null)
             throw new InvalidOperationException("Cannot determine DevExpress version");
@@ -137,7 +137,7 @@ static class Program
         logger.LogInfo("Creating instance of WinApplication...");
         Activator.CreateInstance(DevExpressExpressAppWinAssemblyName, "DevExpress.ExpressApp.Win.WinApplication");
 
-        var controller = LoadModel(outputDllPath, modelDifferencesFileName);
+        var controller = LoadModel(outputDllPath!, modelDifferencesFileName);
         object settings = CreateObject<object>(DevExpressExpressAppAssemblyName, "DevExpress.ExpressApp.Utils.NullSettingsStorage");
         Form form = CreateObject<Form>(DevExpressExpressAppWinAssemblyName, "DevExpress.ExpressApp.Win.Core.ModelEditor.ModelEditorForm",
             controller, settings);
