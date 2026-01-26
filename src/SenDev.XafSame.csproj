@@ -6,7 +6,6 @@
 		<Nullable>enable</Nullable>
 		<LangVersion>13.0</LangVersion>
 		<UseWindowsForms>true</UseWindowsForms>
-		<NoWarn Condition="$(TargetFramework)=='net48'">CS8600;CS8602;CS8603;CS8604</NoWarn>
 		<TreatWarningsAsErrors>True</TreatWarningsAsErrors>
 		<Product>SenDev.XafSame</Product>
 		<Copyright>Copyright © 2025 SenDev GmbH</Copyright>
