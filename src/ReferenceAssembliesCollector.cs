@@ -63,7 +63,7 @@ class ReferenceAssembliesCollector
 
     private static IEnumerable<string> GetOutputFiles(string? outputPath)
     {
-        if (outputPath == null)
+        if (outputPath == null || !Directory.Exists(outputPath))
         {
             return [];
         }
