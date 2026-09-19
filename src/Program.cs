@@ -138,11 +138,22 @@ static class Program
         logger.LogInfo("Creating instance of WinApplication...");
         assemblyLoader.CreateInstance(DevExpressExpressAppWinAssemblyName, "DevExpress.ExpressApp.Win.WinApplication");
 
+        EnableDesignMode(assemblyLoader);
+
         var controller = LoadModel(assemblyLoader, outputDllPath, modelDifferencesFileName);
         object settings = CreateObject<object>(assemblyLoader, DevExpressExpressAppAssemblyName, "DevExpress.ExpressApp.Utils.NullSettingsStorage");
         Form form = CreateObject<Form>(assemblyLoader, DevExpressExpressAppWinAssemblyName, "DevExpress.ExpressApp.Win.Core.ModelEditor.ModelEditorForm",
             controller, settings);
         return form;
+    }
+
+    private static void EnableDesignMode(IAssemblyLoader assemblyLoader)
+    {
+        //The Model Editor ImagePicker disables all tabs except the one for the current platform
+        //(PNG/Fluent/Blazor for a WinForms app) unless ImageLoader runs in design mode.
+        var imageLoaderType = GetType(assemblyLoader, DevExpressExpressAppAssemblyName, "DevExpress.ExpressApp.Utils.ImageLoader");
+        var imageLoaderInstance = GetStaticPropertyValue(imageLoaderType, "Instance");
+        imageLoaderType.GetProperty("IsDesignMode")?.SetValue(imageLoaderInstance, true);
     }
 
     private static void AddWindowsAssembliesLocations()
