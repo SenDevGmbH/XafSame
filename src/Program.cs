@@ -18,6 +18,7 @@ static class Program
 {
     private const string DevExpressExpressAppWinPattern = "DevExpress.ExpressApp.Win.v{0}";
     private const string DevExpressExpressAppPattern = "DevExpress.ExpressApp.v{0}";
+    private const string DesignTimeApplicationFactoryInterfaceName = "DevExpress.ExpressApp.Design.IDesignTimeApplicationFactory";
     private const string disclaimerAcknowledgedFileName = "disclaimer_acknowledged.txt";
 
     private static readonly List<string> referenceFiles = new List<string>();
@@ -271,6 +272,11 @@ static class Program
         if (moduleType == null)
             throw new InvalidOperationException("Module not found.");
 
+        //Applications configured with the application builder (Blazor, Web API, .NET WinForms) register their modules in Startup
+        //instead of ModuleBase.RequiredModuleTypes. The complete module list is only available from the application instance.
+        var applicationFactoryType = assembly.GetTypes().FirstOrDefault(t => !t.IsAbstract && !t.IsInterface
+            && t.GetInterfaces().Any(i => i.FullName == DesignTimeApplicationFactoryInterfaceName));
+
         //Loading DevExpress.ExpressApp.Xpo assembly, since AssemblyHelper.TryGetType searches already loaded assemblies in the current AppDomain.
         //If the assembly is not loaded, module not find exported types automatically.
         try
@@ -284,8 +290,11 @@ static class Program
 
         dynamic designerModuleFactory = CreateObject<object>(assemblyLoader, DevExpressExpressAppAssemblyName, "DevExpress.ExpressApp.Utils.DesignerModelFactory");
 
-        dynamic module = Activator.CreateInstance(moduleType) ?? throw new InvalidOperationException("Module is null");
-        var typesInfo = GetStaticPropertyValue(GetType(assemblyLoader, DevExpressExpressAppAssemblyName, "DevExpress.ExpressApp.XafTypesInfo"), "Instance");
+        //Model.DesignedDiffs.xafml belongs to the module itself and is edited without the application.
+        bool isModuleModel = Path.GetFileName(modelPath).StartsWith("Model.DesignedDiffs", StringComparison.OrdinalIgnoreCase);
+        dynamic? application = applicationFactoryType == null || isModuleModel ? null : CreateDesignTimeApplication(applicationFactoryType, modelPath);
+        dynamic module = FindApplicationModule((object?)application, moduleType) ??Activator.CreateInstance(moduleType) ?? throw new InvalidOperationException("Module is null");
+        object? typesInfo = application?.TypesInfo ??GetStaticPropertyValue(GetType(assemblyLoader, DevExpressExpressAppAssemblyName, "DevExpress.ExpressApp.XafTypesInfo"), "Instance");
         Type initializerType = GetType(assemblyLoader, DevExpressExpressAppAssemblyName, "DevExpress.ExpressApp.Design.DefaultTypesInfoInitializer");
 
         Func<Type, IEnumerable<Type>> findTypesFunc = baseType => assembly.GetTypes().Where(baseType.IsAssignableFrom);
@@ -300,14 +309,19 @@ static class Program
             findEntityContextTypesFunc, null);
 
         logger.LogInfo("Creating modules manager...");
-        var modulesManager = designerModuleFactory.CreateModulesManager(module, Path.GetDirectoryName(moduleDllPath));
+        var modulesManager = application == null
+            ? designerModuleFactory.CreateModulesManager(module, Path.GetDirectoryName(moduleDllPath))
+            : designerModuleFactory.CreateModulesManager(application, (string?)null, Path.GetDirectoryName(moduleDllPath));
 
         dynamic fileModelStore = CreateObject<object>(assemblyLoader, DevExpressExpressAppAssemblyName, "DevExpress.ExpressApp.FileModelStore",
             Path.GetDirectoryName(modelPath), Path.GetFileNameWithoutExtension(modelPath));
-        module.DiffsStore = fileModelStore;
+        if (application == null)
+            module.DiffsStore = fileModelStore;
 
         logger.LogInfo("Creating application model...");
-        var applicationModel = designerModuleFactory.CreateApplicationModel(module, modulesManager, fileModelStore);
+        var applicationModel = application == null
+            ? designerModuleFactory.CreateApplicationModel(module, modulesManager, fileModelStore)
+            : designerModuleFactory.CreateApplicationModel(application, modulesManager, (string?)null, fileModelStore);
 
         logger.LogInfo("Initializing ModelEditorViewController...");
         dynamic modelEditorViewController = CreateObject<object>(assemblyLoader, DevExpressExpressAppWinAssemblyName,
@@ -327,6 +341,34 @@ static class Program
 
     }
 
+
+    private static object CreateDesignTimeApplication(Type applicationFactoryType, string modelPath)
+    {
+        logger!.LogInfo($"Creating application using {applicationFactoryType.FullName}...");
+
+        //The host builder looks for appsettings.json in the current directory.
+        var projectDirectory = Path.GetDirectoryName(Path.GetFullPath(modelPath));
+        if (!string.IsNullOrEmpty(projectDirectory))
+            Environment.CurrentDirectory = projectDirectory;
+
+        var factory = Activator.CreateInstance(applicationFactoryType) ?? throw new InvalidOperationException("Application factory is null");
+        var createMethod = applicationFactoryType.GetInterfaces().First(i => i.FullName == DesignTimeApplicationFactoryInterfaceName).GetMethod("Create")
+            ?? throw new InvalidOperationException("IDesignTimeApplicationFactory.Create method not found.");
+        return createMethod.Invoke(factory, null) ?? throw new InvalidOperationException("Application is null");
+    }
+
+    private static object? FindApplicationModule(object? application, Type moduleType)
+    {
+        if (application == null)
+            return null;
+
+        foreach (var module in ((dynamic)application).Modules)
+        {
+            if (module.GetType() == moduleType)
+                return module;
+        }
+        return null;
+    }
 
     private static object? GetStaticPropertyValue(Type type, string propertyName)
     {
